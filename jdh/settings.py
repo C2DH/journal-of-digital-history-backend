@@ -303,3 +303,5 @@ OJS_API_URL = get_env_variable("OJS_API_URL", "http://ojs.journalofdigitalhistor
 OJS_WEBSITE_URL = get_env_variable("OJS_WEBSITE_URL", "http://ojs.journalofdigitalhistory.org")
 
 COPY_EDITOR_ADDRESS = get_env_variable("COPY_EDITOR_ADDRESS", "")
+
+VIMEO_TOKEN = get_env_variable("VIMEO_TOKEN", "vimeo_personal_access_token")
