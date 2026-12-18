@@ -32,6 +32,8 @@ def bluesky_campaign(request):
         repository_url: str : URL of the GitHub repository containing the article
         article_url: str : URL of the article to promote
         image_file: str (optional) : URL or path to the image file to include in the post
+        video_url: str (optional) : Vimeo URL; the post shows the video card with its Vimeo thumbnail
+            instead of the article card (socialmediacover.png)
         scheduled_time: array str (optional) : Scheduled time for the post in ISO 8601
         scheduled_independent: array str (optional) : Scheduled time for independent posts in ISO 8601
     """
@@ -201,6 +203,7 @@ def launching_bluesky_campaign(request):
     repository_url = request.data.get("repository_url")
     article_url = request.data.get("article_url")
     schedule_main = request.data.get("schedule_main")
+    video_url = request.data.get("video_url") or ""
 
     data = launch_social_media_bluesky(
         repo_url=repository_url,
@@ -209,6 +212,7 @@ def launching_bluesky_campaign(request):
         login=settings.BLUESKY_JDH_ACCOUNT,
         password=settings.BLUESKY_JDH_PASSWORD,
         schedule_main=schedule_main,
+        video_url=video_url,
     )
 
     return data

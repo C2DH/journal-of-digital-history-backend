@@ -33,7 +33,7 @@ class TestBlueskyLaunch(unittest.TestCase):
         mock_file_exists,
         mock_get_branch,
         mock_sleep,
-        mock_save_db
+        mock_save_db,
     ):
 
         mock_fetch_bytes.return_value = self.tweets_md
@@ -44,9 +44,17 @@ class TestBlueskyLaunch(unittest.TestCase):
 
         create_record_mock = Mock(
             side_effect=[
-                SimpleNamespace(uri="at://did:plc:main/app.bsky.feed.post/main", cid="cid-main"),
-                SimpleNamespace(uri="at://did:plc:reply-1/app.bsky.feed.post/reply-1", cid="cid-reply-1"),
-                SimpleNamespace(uri="at://did:plc:reply-2/app.bsky.feed.post/reply-2", cid="cid-reply-2"),
+                SimpleNamespace(
+                    uri="at://did:plc:main/app.bsky.feed.post/main", cid="cid-main"
+                ),
+                SimpleNamespace(
+                    uri="at://did:plc:reply-1/app.bsky.feed.post/reply-1",
+                    cid="cid-reply-1",
+                ),
+                SimpleNamespace(
+                    uri="at://did:plc:reply-2/app.bsky.feed.post/reply-2",
+                    cid="cid-reply-2",
+                ),
             ]
         )
 
@@ -129,7 +137,7 @@ class TestBlueskyLaunch(unittest.TestCase):
         mock_file_exists,
         mock_get_default_branch,
         mock_sleep,
-        mock_save_db
+        mock_save_db,
     ):
         mock_fetch_bytes.return_value = self.tweets_md
 
@@ -195,7 +203,7 @@ class TestBlueskyLaunch(unittest.TestCase):
         for job in added_jobs:
             self.assertTrue(hasattr(job, "run_date"))
             self.assertGreater(job.run_date, now)
-        
+
         # Called once — only the root post (index=0) saves to DB
         mock_save_db.assert_called_once()
         _, kwargs = mock_save_db.call_args
@@ -207,3 +215,181 @@ class TestBlueskyLaunch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBlueskyVideo(unittest.TestCase):
+    video_url = "https://vimeo.com/123456"
+    article_link = "https://example.com/article/pid"
+
+    def _vimeo_get(self, url, *args, **kwargs):
+        if url == bluesky.VIMEO_OEMBED_URL:
+            return Mock(
+                status_code=200,
+                json=lambda: {
+                    "title": "Video title",
+                    "description": "Video desc",
+                    "thumbnail_url": "https://i.vimeocdn.com/thumb.jpg",
+                },
+            )
+        if url == "https://i.vimeocdn.com/thumb.jpg":
+            return Mock(
+                status_code=200, content=b"jpg", headers={"Content-Type": "image/jpeg"}
+            )
+        return Mock(status_code=404)
+
+    def test_fetch_vimeo_metadata(self):
+        with patch("jdhapi.utils.bluesky.requests.get", side_effect=self._vimeo_get):
+            title, desc, thumb = bluesky.fetch_vimeo_metadata(self.video_url)
+        self.assertEqual(
+            (title, desc, thumb),
+            ("Video title", "Video desc", "https://i.vimeocdn.com/thumb.jpg"),
+        )
+
+    def test_fetch_vimeo_metadata_error(self):
+        with patch(
+            "jdhapi.utils.bluesky.requests.get", return_value=Mock(status_code=404)
+        ):
+            with self.assertRaises(ValueError):
+                bluesky.fetch_vimeo_metadata(self.video_url)
+
+    def test_build_external_embed_uses_video(self):
+        client = Mock()
+        client.upload_blob.return_value = SimpleNamespace(blob=None)
+        with patch("jdhapi.utils.bluesky.requests.get", side_effect=self._vimeo_get):
+            embed = bluesky.build_external_embed(
+                client, self.article_link, self.video_url
+            )
+        self.assertEqual(embed.external.uri, self.video_url)
+        self.assertEqual(embed.external.title, "Video title")
+        client.upload_blob.assert_called_once_with(b"jpg")
+
+    def test_add_link_to_text_facet_offsets(self):
+        record = {"text": "Héllo"}
+        bluesky.add_link_to_text(record, self.article_link)
+        facet = record["facets"][0]["index"]
+        encoded = record["text"].encode("utf-8")
+        self.assertEqual(
+            encoded[facet["byteStart"] : facet["byteEnd"]].decode(), self.article_link
+        )
+
+    @patch("jdhapi.utils.bluesky.save_social_media_campaign_in_database")
+    @patch("jdhapi.utils.bluesky.time.sleep", return_value=None)
+    def test_post_item_with_video(self, mock_sleep, mock_save_db):
+        client = Mock()
+        client.me = SimpleNamespace(did="did:example")
+        client.upload_blob.return_value = SimpleNamespace(blob=None)
+        client.com.atproto.repo.create_record.return_value = SimpleNamespace(
+            uri="at://did:plc:main/app.bsky.feed.post/main", cid="cid"
+        )
+        with patch("jdhapi.utils.bluesky.requests.get", side_effect=self._vimeo_get):
+            bluesky.post_item(
+                "pid",
+                client,
+                "Hello",
+                self.article_link,
+                index=0,
+                video_url=self.video_url,
+            )
+        record = client.com.atproto.repo.create_record.call_args[0][0]["record"]
+        self.assertEqual(record["embed"].external.uri, self.video_url)
+        self.assertTrue(record["text"].endswith(self.article_link))
+        self.assertEqual(len(record["facets"]), 1)
+
+
+class TestBlueskyNativeVideo(unittest.TestCase):
+    video_url = "https://vimeo.com/123456"
+    downloads = [
+        {"link": "https://dl/sd.mp4", "type": "video/mp4", "size": 1000, "height": 360},
+        {"link": "https://dl/hd.mp4", "type": "video/mp4", "size": 5000, "height": 720},
+        {
+            "link": "https://dl/big.mp4",
+            "type": "video/mp4",
+            "size": 10**9,
+            "height": 1080,
+        },
+        {
+            "link": "https://dl/a.m3u8",
+            "type": "application/x-mpegURL",
+            "size": 10,
+            "height": 1080,
+        },
+    ]
+
+    def test_parse_vimeo_id(self):
+        self.assertEqual(bluesky.parse_vimeo_id("https://vimeo.com/123456"), "123456")
+        self.assertEqual(
+            bluesky.parse_vimeo_id("https://vimeo.com/123456/abcdef?x=1"), "123456"
+        )
+        self.assertEqual(
+            bluesky.parse_vimeo_id("https://vimeo.com/channels/staff/123456"), "123456"
+        )
+        with self.assertRaises(ValueError):
+            bluesky.parse_vimeo_id("https://example.com/video")
+
+    def test_pick_download_link_best_fitting_mp4(self):
+        self.assertEqual(
+            bluesky.pick_download_link(self.downloads, 100000), "https://dl/hd.mp4"
+        )
+        self.assertIsNone(bluesky.pick_download_link(self.downloads, 10))
+        self.assertIsNone(bluesky.pick_download_link(None, 100000))
+
+    @patch("jdhapi.utils.bluesky.settings")
+    @patch("jdhapi.utils.bluesky.download_video", return_value=b"mp4")
+    @patch("jdhapi.utils.bluesky.fetch_vimeo_video")
+    def test_build_video_embed(self, mock_fetch, mock_download, mock_settings):
+        mock_settings.VIMEO_TOKEN = "token"
+        mock_fetch.return_value = {
+            "name": "Video title",
+            "duration": 20,
+            "width": 1920,
+            "height": 1080,
+            "download": self.downloads,
+        }
+        client = Mock()
+        blob = {
+            "$type": "blob",
+            "ref": {
+                "$link": "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku"
+            },
+            "mimeType": "video/mp4",
+            "size": 3,
+        }
+        client.upload_blob.return_value = SimpleNamespace(blob=blob)
+
+        embed = bluesky.build_video_embed(client, self.video_url)
+
+        mock_download.assert_called_once_with(
+            "https://dl/hd.mp4", bluesky.BLUESKY_VIDEO_MAX_BYTES
+        )
+        client.upload_blob.assert_called_once_with(b"mp4")
+        self.assertEqual(embed.alt, "Video title")
+        self.assertEqual(embed.aspect_ratio.width, 1920)
+
+    @patch("jdhapi.utils.bluesky.settings")
+    @patch("jdhapi.utils.bluesky.fetch_vimeo_video")
+    def test_build_video_embed_errors(self, mock_fetch, mock_settings):
+        mock_settings.VIMEO_TOKEN = ""
+        with self.assertRaises(ValueError):
+            bluesky.build_video_embed(Mock(), self.video_url)
+
+        mock_settings.VIMEO_TOKEN = "token"
+        mock_fetch.return_value = {"duration": 600, "download": self.downloads}
+        with self.assertRaises(ValueError):
+            bluesky.build_video_embed(Mock(), self.video_url)
+
+        mock_fetch.return_value = {"duration": 10, "download": None}
+        with self.assertRaises(ValueError):
+            bluesky.build_video_embed(Mock(), self.video_url)
+
+    @patch("jdhapi.utils.bluesky.build_external_embed", return_value="card")
+    @patch("jdhapi.utils.bluesky.build_video_embed", side_effect=ValueError("x"))
+    def test_build_main_embed_falls_back_to_card(self, mock_video, mock_card):
+        embed = bluesky.build_main_embed(Mock(), "https://a", self.video_url)
+        self.assertEqual(embed, "card")
+        mock_card.assert_called_once()
+
+    @patch("jdhapi.utils.bluesky.build_video_embed", return_value="video")
+    def test_build_main_embed_prefers_video(self, mock_video):
+        self.assertEqual(
+            bluesky.build_main_embed(Mock(), "https://a", self.video_url), "video"
+        )
