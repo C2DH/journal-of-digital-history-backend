@@ -82,7 +82,7 @@ def fetch_link_metadata(url: str):
     headers = {"User-Agent": BROWSER_UA}
     r = requests.get(url, headers=headers, timeout=10)
     if r.status_code != 200:
-        raise ValueError(f"Failed to fetch URL {url}: {r.status_code}")
+        raise ValueError(f"Failed to fetch URL/Article not published: {r.status_code}")
 
     soup = BeautifulSoup(r.text, "html.parser")
     title_tag = soup.find("meta", property="og:title") or soup.find("title")
