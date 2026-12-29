@@ -220,6 +220,7 @@ if __name__ == "__main__":
 class TestBlueskyVideo(unittest.TestCase):
     video_url = "https://vimeo.com/123456"
     article_link = "https://example.com/article/pid"
+    tiny_link = "jdh.org/pid"
 
     def _vimeo_get(self, url, *args, **kwargs):
         if url == bluesky.VIMEO_OEMBED_URL:
@@ -269,7 +270,7 @@ class TestBlueskyVideo(unittest.TestCase):
         facet = record["facets"][0]["index"]
         encoded = record["text"].encode("utf-8")
         self.assertEqual(
-            encoded[facet["byteStart"] : facet["byteEnd"]].decode(), self.article_link
+            encoded[facet["byteStart"] : facet["byteEnd"]].decode(), self.tiny_link
         )
 
     @patch("jdhapi.utils.bluesky.save_social_media_campaign_in_database")
@@ -292,7 +293,7 @@ class TestBlueskyVideo(unittest.TestCase):
             )
         record = client.com.atproto.repo.create_record.call_args[0][0]["record"]
         self.assertEqual(record["embed"].external.uri, self.video_url)
-        self.assertTrue(record["text"].endswith(self.article_link))
+        self.assertTrue(record["text"].endswith(self.tiny_link))
         self.assertEqual(len(record["facets"]), 1)
 
 
