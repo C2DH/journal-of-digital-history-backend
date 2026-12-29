@@ -1,18 +1,20 @@
 import base64
-import io
 import logging
+
 import requests
-from PIL import Image
 from django.conf import settings
 from jsonschema.exceptions import ValidationError
+from rest_framework import status
 from rest_framework.decorators import (
     api_view,
     permission_classes,
 )
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
-from rest_framework import status
-from jdhapi.utils.bluesky import launch_social_media_bluesky, fetch_image, fetch_link_metadata
+
+from jdhapi.utils.bluesky import (
+    launch_social_media_bluesky,
+)
 from jdhapi.utils.facebook import launch_social_media_facebook
 
 logger = logging.getLogger(__name__)

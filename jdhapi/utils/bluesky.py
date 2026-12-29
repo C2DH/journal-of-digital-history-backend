@@ -2,6 +2,7 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import requests
@@ -46,6 +47,34 @@ VIDEO_DOWNLOAD_TIMEOUT = 120  # seconds
 # Bluesky video limits
 BLUESKY_VIDEO_MAX_BYTES = 100 * 1000 * 1000
 BLUESKY_VIDEO_MAX_SECONDS = 180
+
+# JDH short link
+SHORT_LINK_LABEL = "Read the full article here : "
+SHORT_LINK_DOMAIN = "jdh.org"
+
+
+def get_article_pid(link: str) -> str:
+    """Last path segment of the article url, e.g. .../en/article/<pid> -> <pid>"""
+    return urlparse(link).path.rstrip("/").rsplit("/", 1)[-1]
+
+
+def build_short_link_text(link: str) -> str:
+    """Text shown in the post: 'Read the full article here : jdh.org/<pid>'"""
+    return f"{SHORT_LINK_DOMAIN}/{get_article_pid(link)}"
+
+
+def add_link_to_text(record: dict, link: str) -> None:
+    """Append a clickable short link (facet) at the end of the post text"""
+    display = build_short_link_text(link)
+    prefix = f"{record['text']}\n{SHORT_LINK_LABEL}" if record["text"] else ""
+    start = len(prefix.encode("utf-8"))
+    record["text"] = prefix + display
+    record["facets"] = [
+        {
+            "index": {"byteStart": start, "byteEnd": start + len(display.encode("utf-8"))},
+            "features": [{"$type": "app.bsky.richtext.facet#link", "uri": link}],
+        }
+    ]
 
 
 def fetch_link_metadata(url: str):
@@ -201,19 +230,6 @@ def build_external_embed(client, link: str, video_url: str | None = None):
         uri=card_uri, title=title, description=desc, thumb=thumb_ref
     )
     return models.AppBskyEmbedExternal.Main(external=ext)
-
-
-def add_link_to_text(record: dict, link: str) -> None:
-    """Append a clickable link (facet) at the end of the post text"""
-    prefix = f"{record['text']}\n" if record["text"] else ""
-    start = len(prefix.encode("utf-8"))
-    record["text"] = prefix + link
-    record["facets"] = [
-        {
-            "index": {"byteStart": start, "byteEnd": start + len(link.encode("utf-8"))},
-            "features": [{"$type": "app.bsky.richtext.facet#link", "uri": link}],
-        }
-    ]
 
 
 def fetch_image(url: str) -> bytes:
@@ -392,14 +408,14 @@ def launch_social_media_bluesky(
     branch = get_default_branch(owner, pid) or branch
 
     if not file_exists(owner, pid, branch, "tweets.md"):
-        raise Exception("'tweets.md' not found in repository.")
+        raise Exception("tweets.md not found in repository.")
 
     content = fetch_file_bytes(owner, pid, branch, "tweets.md").decode("utf-8")
     thread_texts, unique_text = parse_tweets_md(content)
 
     if not thread_texts and not unique_text:
         raise Exception(
-            "Tweets.md not formatted as'Post thread:' or with independent text."
+            "Tweets.md not well formatted with Post thread or independent text."
         )
 
     image_bytes = None
