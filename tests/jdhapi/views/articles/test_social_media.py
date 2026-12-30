@@ -7,6 +7,7 @@ from jsonschema.exceptions import ValidationError
 from rest_framework.test import APITestCase, APIClient
 from rest_framework import status
 
+from jdhapi.utils.facebook import FacebookCommentError
 from jdhapi.views.articles.social_media import bluesky_campaign, facebook_campaign
 
 
@@ -90,6 +91,15 @@ class SocialMediaViewsTestCase(APITestCase):
         res = self.client.post(self.url_facebook, data=self.payload, format="json")
         assert res.status_code == status.HTTP_400_BAD_REQUEST
         assert res.data["error"] == "Invalid data format"
+
+    @patch("jdhapi.views.articles.social_media.launch_social_media_facebook")
+    def test_facebook_campaign_comment_error(self, mock_launch):
+        mock_launch.side_effect = FacebookCommentError("post-id", "comment failed")
+        res = self.client.post(self.url_facebook, data=self.payload, format="json")
+        assert res.status_code == status.HTTP_502_BAD_GATEWAY
+        assert res.data["error"] == "FacebookCommentError"
+        assert res.data["post_id"] == "post-id"
+        assert res.data["details"] == "comment failed"
 
     @patch("jdhapi.views.articles.social_media.launch_social_media_facebook")
     def test_facebook_campaign_internal_error(self, mock_launch):

@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import requests
-
 from django.conf import settings
 
 from .bluesky import (
@@ -20,6 +19,14 @@ from .github_repository import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class FacebookCommentError(Exception):
+    """The post is published but its article link comment failed"""
+
+    def __init__(self, post_id: str, error: str):
+        super().__init__(error)
+        self.post_id = post_id
 
 
 DELAY_BETWEEN_POSTS = 10  # 10 seconds
@@ -131,9 +138,10 @@ def fb_post_with_video(
     article_link: str,
     video_url: str,
     scheduled_time: int = None,
-) -> str:
+) -> tuple[str, str | None]:
     """Native Vimeo video if possible, else a post linking the Vimeo video.
-    The article link is added as the first comment of the post."""
+    The article link is added as the first comment of the post.
+    Returns the post id and the comment error (None if the comment was posted)"""
     text = f"{msg}\n{COMMENT_HINT}"
     try:
         download_link = get_vimeo_download_link(video_url)
@@ -145,9 +153,10 @@ def fb_post_with_video(
     # The post exists at this point: a failing comment must not fail the campaign
     try:
         fb_post_comment(post_id, token, f"{ARTICLE_COMMENT_LABEL}{article_link}")
-    except Exception:
+    except Exception as e:
         logger.exception("Article link comment failed")
-    return post_id
+        return post_id, str(e)
+    return post_id, None
 
 
 def launch_social_media_facebook(
@@ -204,8 +213,9 @@ def launch_social_media_facebook(
                 raise ValueError("scheduled must be at least 10 minutes in the future")
             scheduled_time = dt
 
+    article_comment_error = None
     if video_url:
-        post_id = fb_post_with_video(
+        post_id, article_comment_error = fb_post_with_video(
             page_id, access_token, text[0], article_link, video_url, scheduled_time
         )
     else:
@@ -228,6 +238,10 @@ def launch_social_media_facebook(
         save_social_media_campaign_in_database(
             pid, platform="FACEBOOK", url=url, scheduled_time=None, published_time=now
         )
+
+    # Raised once the post is saved, so the campaign is recorded
+    if article_comment_error:
+        raise FacebookCommentError(post_id, article_comment_error)
 
     return {
         "message": "Facebook campaign completed",

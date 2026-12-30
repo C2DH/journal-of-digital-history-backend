@@ -15,7 +15,7 @@ from rest_framework.response import Response
 from jdhapi.utils.bluesky import (
     launch_social_media_bluesky,
 )
-from jdhapi.utils.facebook import launch_social_media_facebook
+from jdhapi.utils.facebook import FacebookCommentError, launch_social_media_facebook
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +95,9 @@ def facebook_campaign(request):
             comment), or as a link to the Vimeo video if the upload fails
         scheduled_time: array str (optional) : Scheduled time for the post in ISO 8601
         scheduled_independent: array str (optional) : Scheduled time for independent posts in ISO 8601
+
+    Video posts: if the article link comment fails, the post is published and recorded but the
+    endpoint answers 502 with the post_id and the Facebook error.
     """
 
     logger.info("POST /api/articles/facebook")
@@ -108,6 +111,17 @@ def facebook_campaign(request):
                 "data": facebook_data,
             },
             status=status.HTTP_200_OK,
+        )
+    except FacebookCommentError as e:
+        logger.error(f"Facebook article comment failed: {e}")
+        return Response(
+            {
+                "error": "FacebookCommentError",
+                "message": "The Facebook post is published but the article link comment failed.",
+                "post_id": e.post_id,
+                "details": str(e),
+            },
+            status=status.HTTP_502_BAD_GATEWAY,
         )
     except ValueError as e:
         logger.error(f"ValueError: {e}")

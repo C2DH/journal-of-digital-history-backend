@@ -180,7 +180,7 @@ class TestFacebookVideo(unittest.TestCase):
         result = facebook.fb_post_with_video(
             "page", "token", "Hello", self.article_link, self.video_url
         )
-        self.assertEqual(result, "video-id")
+        self.assertEqual(result, ("video-id", None))
         args, _ = mock_video.call_args
         self.assertEqual(args[2], self.expected_text)
         self.assertEqual(args[3], "https://dl/hd.mp4")
@@ -200,7 +200,7 @@ class TestFacebookVideo(unittest.TestCase):
         result = facebook.fb_post_with_video(
             "page", "token", "Hello", self.article_link, self.video_url
         )
-        self.assertEqual(result, "feed-id")
+        self.assertEqual(result, ("feed-id", None))
         args, _ = mock_feed.call_args
         self.assertEqual(args[2], self.expected_text)
         self.assertEqual(args[3], self.video_url)
@@ -209,11 +209,11 @@ class TestFacebookVideo(unittest.TestCase):
     @patch("jdhapi.utils.facebook.fb_post_comment", side_effect=ValueError("x"))
     @patch("jdhapi.utils.facebook.fb_post_video", return_value="video-id")
     @patch("jdhapi.utils.facebook.get_vimeo_download_link", return_value="https://dl/a.mp4")
-    def test_fb_post_with_video_comment_failure_is_not_fatal(self, *_mocks):
+    def test_fb_post_with_video_comment_failure_is_reported(self, *_mocks):
         result = facebook.fb_post_with_video(
             "page", "token", "Hello", self.article_link, self.video_url
         )
-        self.assertEqual(result, "video-id")
+        self.assertEqual(result, ("video-id", "x"))
 
     @patch("jdhapi.utils.facebook.requests.post")
     def test_fb_post_comment(self, mock_post):
@@ -230,21 +230,40 @@ class TestFacebookVideo(unittest.TestCase):
         with self.assertRaises(ValueError):
             facebook.fb_post_comment("post", "token", "hi")
 
-    @patch("jdhapi.utils.facebook.save_social_media_campaign_in_database")
-    @patch("jdhapi.utils.facebook.parse_github_repo_url", return_value=("owner", "repo"))
-    @patch("jdhapi.utils.facebook.get_default_branch", return_value="main")
-    @patch("jdhapi.utils.facebook.fetch_file_bytes", return_value=b"md")
-    @patch("jdhapi.utils.facebook.parse_tweets_md", return_value=(["First", "Second"], []))
-    @patch("jdhapi.utils.facebook.fb_post_with_video", return_value="video-id")
-    def test_launch_with_video(self, mock_post, *_mocks):
-        result = facebook.launch_social_media_facebook(
-            repo_url="https://github.com/owner/repo/pid",
-            article_link=self.article_link,
-            page_id="page",
-            access_token="token",
-            video_url=self.video_url,
-        )
+    def _launch_with_video(self, comment_error):
+        with patch("jdhapi.utils.facebook.parse_github_repo_url", return_value=("owner", "repo")), \
+            patch("jdhapi.utils.facebook.get_default_branch", return_value="main"), \
+            patch("jdhapi.utils.facebook.fetch_file_bytes", return_value=b"md"), \
+            patch("jdhapi.utils.facebook.parse_tweets_md", return_value=(["First", "Second"], [])), \
+            patch("jdhapi.utils.facebook.save_social_media_campaign_in_database") as mock_save, \
+            patch(
+                "jdhapi.utils.facebook.fb_post_with_video",
+                return_value=("video-id", comment_error),
+            ) as mock_post:
+            try:
+                result = facebook.launch_social_media_facebook(
+                    repo_url="https://github.com/owner/repo/pid",
+                    article_link=self.article_link,
+                    page_id="page",
+                    access_token="token",
+                    video_url=self.video_url,
+                )
+            except facebook.FacebookCommentError as e:
+                return e, mock_post, mock_save
+            return result, mock_post, mock_save
+
+    def test_launch_with_video(self):
+        result, mock_post, mock_save = self._launch_with_video(None)
         self.assertEqual(result["post_id"], "video-id")
         mock_post.assert_called_once_with(
             "page", "token", "First", self.article_link, self.video_url, None
         )
+        mock_save.assert_called_once()
+
+    def test_launch_with_video_raises_when_comment_fails(self):
+        error, _, mock_save = self._launch_with_video("comment error")
+        self.assertIsInstance(error, facebook.FacebookCommentError)
+        self.assertEqual(error.post_id, "video-id")
+        self.assertEqual(str(error), "comment error")
+        # the published post is still recorded
+        mock_save.assert_called_once()
