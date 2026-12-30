@@ -241,7 +241,7 @@ def fetch_image(url: str) -> bytes:
     return r.content
 
 
-def get_rkey(uri: str) -> str:
+def get_bluesky_post_key(uri: str) -> str:
     """Take the key of a Bluesky post"""
     did, collection, rkey = uri[len("at://"):].split("/")[:3]
     return rkey
@@ -284,7 +284,7 @@ def post_item(
 
         logger.info(f"Main post URI: {resp.uri}")
 
-        rkey = get_rkey(resp.uri)
+        rkey = get_bluesky_post_key(resp.uri)
         url_main_post = f"https://bsky.app/profile/{BLUESKY_JDH_ACCOUNT}/post/{rkey}"
         save_social_media_campaign_in_database(
             pid,
@@ -321,7 +321,7 @@ def post_item(
 
     logger.info(f"Simple post URI: {resp.uri}")
 
-    rkey = get_rkey(resp.uri)
+    rkey = get_bluesky_post_key(resp.uri)
     url_main_post = f"https://bsky.app/profile/{BLUESKY_JDH_ACCOUNT}/post/{rkey}"
     save_social_media_campaign_in_database(
         pid, platform='BLUESKY', url=url_main_post, scheduled_time=None, published_time=now.isoformat()

@@ -5,7 +5,13 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from .bluesky import save_social_media_campaign_in_database
+from django.conf import settings
+
+from .bluesky import (
+    fetch_vimeo_video,
+    pick_download_link,
+    save_social_media_campaign_in_database,
+)
 from .github_repository import (
     fetch_file_bytes,
     get_default_branch,
@@ -19,6 +25,9 @@ logger = logging.getLogger(__name__)
 DELAY_BETWEEN_POSTS = 10  # 10 seconds
 
 GRAPH = "https://graph.facebook.com/v12.0"
+
+FACEBOOK_VIDEO_MAX_BYTES = 1000 * 1000 * 1000  # 1 GB
+FACEBOOK_UPLOAD_TIMEOUT = 120  # seconds
 
 
 # Facebook API
@@ -57,6 +66,66 @@ def fb_post_feed(
     return r.json()["id"]
 
 
+def fb_post_video(
+    page_id: str,
+    token: str,
+    description: str,
+    file_url: str,
+    scheduled_time: int = None,
+) -> str:
+    """Publish a video on the page; Facebook fetches it from file_url"""
+    payload = {"description": description, "file_url": file_url}
+    if scheduled_time:
+        payload["published"] = "false"
+        payload["scheduled_publish_time"] = scheduled_time
+    r = requests.post(
+        f"{GRAPH}/{page_id}/videos",
+        params={"access_token": token},
+        data=payload,
+        timeout=FACEBOOK_UPLOAD_TIMEOUT,
+    )
+    logger.info(f"FACEBOOK - Answer from video creation {r.text}")
+    if r.status_code != 200:
+        raise ValueError(f"Video creation failed: {r.text}")
+    return r.json()["id"]
+
+
+def get_vimeo_download_link(video_url: str) -> str:
+    """Get a downloadable mp4 link of a Vimeo video"""
+    if not settings.VIMEO_TOKEN:
+        raise ValueError("VIMEO_TOKEN is not configured")
+
+    video = fetch_vimeo_video(video_url)
+    download_link = pick_download_link(
+        video.get("download"), FACEBOOK_VIDEO_MAX_BYTES
+    )
+    if not download_link:
+        raise ValueError(
+            "No downloadable mp4 for this video (check the token 'video_files' "
+            "scope, the video download privacy and the size limit)"
+        )
+    return download_link
+
+
+def fb_post_with_video(
+    page_id: str,
+    token: str,
+    msg: str,
+    article_link: str,
+    video_url: str,
+    scheduled_time: int = None,
+) -> str:
+    """Native Vimeo video if possible, else a post linking the Vimeo video"""
+    # A video post has no link preview, so the article link goes in the text
+    text = f"{msg}\n\n{article_link}"
+    try:
+        download_link = get_vimeo_download_link(video_url)
+        return fb_post_video(page_id, token, text, download_link, scheduled_time)
+    except Exception:
+        logger.exception("Native video upload failed, falling back to a link post")
+    return fb_post_feed(page_id, token, text, video_url, None, scheduled_time)
+
+
 def launch_social_media_facebook(
     repo_url: str = "",
     branch: str = "",
@@ -64,6 +133,7 @@ def launch_social_media_facebook(
     page_id: str = "",
     access_token: str = "",
     schedule_main: str = "",
+    video_url: str = "",
 ):
     if repo_url == "" or article_link == "" or page_id == "" or access_token == "":
         raise Exception(
@@ -110,9 +180,14 @@ def launch_social_media_facebook(
                 raise ValueError("scheduled must be at least 10 minutes in the future")
             scheduled_time = dt
 
-    post_id = fb_post_feed(
-        page_id, access_token, text, article_link, img_bytes, scheduled_time
-    )
+    if video_url:
+        post_id = fb_post_with_video(
+            page_id, access_token, text[0], article_link, video_url, scheduled_time
+        )
+    else:
+        post_id = fb_post_feed(
+            page_id, access_token, text, article_link, img_bytes, scheduled_time
+        )
 
     url = f"https://www.facebook.com/{post_id}"
     now = datetime.now(timezone.utc).isoformat()

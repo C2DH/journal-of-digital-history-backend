@@ -91,6 +91,8 @@ def facebook_campaign(request):
         repository_url: str : URL of the GitHub repository containing the article
         article_url: str : URL of the article to promote
         image_file: str (optional) : URL or path to the image file to include in the post
+        video_url: str (optional) : Vimeo URL; the video is posted natively (article link added
+            to the text), or as a link to the Vimeo video if the upload fails
         scheduled_time: array str (optional) : Scheduled time for the post in ISO 8601
         scheduled_independent: array str (optional) : Scheduled time for independent posts in ISO 8601
     """
@@ -229,6 +231,7 @@ def launching_facebook_campaign(request):
     repository_url = request.data.get("repository_url")
     article_url = request.data.get("article_url")
     schedule_main = request.data.get("schedule_main")
+    video_url = request.data.get("video_url") or ""
 
     data = launch_social_media_facebook(
         repo_url=repository_url,
@@ -237,6 +240,7 @@ def launching_facebook_campaign(request):
         page_id=settings.FACEBOOK_JDH_PAGE_ID,
         access_token=settings.FACEBOOK_JDH_ACCESS_TOKEN,
         schedule_main=schedule_main,
+        video_url=video_url,
     )
 
     return data
