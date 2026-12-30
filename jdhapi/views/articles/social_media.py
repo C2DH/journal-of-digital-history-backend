@@ -91,8 +91,8 @@ def facebook_campaign(request):
         repository_url: str : URL of the GitHub repository containing the article
         article_url: str : URL of the article to promote
         image_file: str (optional) : URL or path to the image file to include in the post
-        video_url: str (optional) : Vimeo URL; the video is posted natively (article link added
-            to the text), or as a link to the Vimeo video if the upload fails
+        video_url: str (optional) : Vimeo URL; the video is posted natively (article link added as the first
+            comment), or as a link to the Vimeo video if the upload fails
         scheduled_time: array str (optional) : Scheduled time for the post in ISO 8601
         scheduled_independent: array str (optional) : Scheduled time for independent posts in ISO 8601
     """

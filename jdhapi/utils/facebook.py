@@ -29,6 +29,9 @@ GRAPH = "https://graph.facebook.com/v12.0"
 FACEBOOK_VIDEO_MAX_BYTES = 1000 * 1000 * 1000  # 1 GB
 FACEBOOK_UPLOAD_TIMEOUT = 120  # seconds
 
+COMMENT_HINT = "Look for the article link in the comment section."
+ARTICLE_COMMENT_LABEL = "Read the full article on JDH website here : "
+
 
 # Facebook API
 def fb_upload_photo(page_id: str, token: str, img_bytes: bytes) -> str:
@@ -107,6 +110,20 @@ def get_vimeo_download_link(video_url: str) -> str:
     return download_link
 
 
+def fb_post_comment(post_id: str, token: str, message: str) -> str:
+    """Add a comment on a post, as the page"""
+    r = requests.post(
+        f"{GRAPH}/{post_id}/comments",
+        params={"access_token": token},
+        data={"message": message},
+        timeout=FACEBOOK_UPLOAD_TIMEOUT,
+    )
+    logger.info(f"FACEBOOK - Answer from comment creation {r.text}")
+    if r.status_code != 200:
+        raise ValueError(f"Comment creation failed: {r.text}")
+    return r.json()["id"]
+
+
 def fb_post_with_video(
     page_id: str,
     token: str,
@@ -115,15 +132,22 @@ def fb_post_with_video(
     video_url: str,
     scheduled_time: int = None,
 ) -> str:
-    """Native Vimeo video if possible, else a post linking the Vimeo video"""
-    # A video post has no link preview, so the article link goes in the text
-    text = f"{msg}\n\n{article_link}"
+    """Native Vimeo video if possible, else a post linking the Vimeo video.
+    The article link is added as the first comment of the post."""
+    text = f"{msg}\n{COMMENT_HINT}"
     try:
         download_link = get_vimeo_download_link(video_url)
-        return fb_post_video(page_id, token, text, download_link, scheduled_time)
+        post_id = fb_post_video(page_id, token, text, download_link, scheduled_time)
     except Exception:
         logger.exception("Native video upload failed, falling back to a link post")
-    return fb_post_feed(page_id, token, text, video_url, None, scheduled_time)
+        post_id = fb_post_feed(page_id, token, text, video_url, None, scheduled_time)
+
+    # The post exists at this point: a failing comment must not fail the campaign
+    try:
+        fb_post_comment(post_id, token, f"{ARTICLE_COMMENT_LABEL}{article_link}")
+    except Exception:
+        logger.exception("Article link comment failed")
+    return post_id
 
 
 def launch_social_media_facebook(
