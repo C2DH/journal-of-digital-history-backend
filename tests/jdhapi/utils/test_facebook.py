@@ -119,6 +119,7 @@ class TestFacebookLaunch(unittest.TestCase):
 class TestFacebookVideo(unittest.TestCase):
     video_url = "https://vimeo.com/123456"
     article_link = "https://example.com/article"
+    expected_text = "Hello\nLook for the article link in the comment section."
 
     @patch("jdhapi.utils.facebook.requests.post")
     def test_fb_post_video(self, mock_post):
@@ -166,32 +167,68 @@ class TestFacebookVideo(unittest.TestCase):
         with self.assertRaises(ValueError):
             facebook.get_vimeo_download_link(self.video_url)
 
+    @patch("jdhapi.utils.facebook.fb_post_comment")
     @patch("jdhapi.utils.facebook.fb_post_feed")
     @patch("jdhapi.utils.facebook.fb_post_video", return_value="video-id")
     @patch(
         "jdhapi.utils.facebook.get_vimeo_download_link",
         return_value="https://dl/hd.mp4",
     )
-    def test_fb_post_with_video_native(self, mock_link, mock_video, mock_feed):
+    def test_fb_post_with_video_native(
+        self, mock_link, mock_video, mock_feed, mock_comment
+    ):
         result = facebook.fb_post_with_video(
             "page", "token", "Hello", self.article_link, self.video_url
         )
         self.assertEqual(result, "video-id")
         args, _ = mock_video.call_args
-        self.assertEqual(args[2], f"Hello\n\n{self.article_link}")
+        self.assertEqual(args[2], self.expected_text)
         self.assertEqual(args[3], "https://dl/hd.mp4")
         mock_feed.assert_not_called()
+        mock_comment.assert_called_once_with(
+            "video-id",
+            "token",
+            f"Read the full article on JDH website here : {self.article_link}",
+        )
 
+    @patch("jdhapi.utils.facebook.fb_post_comment")
     @patch("jdhapi.utils.facebook.fb_post_feed", return_value="feed-id")
     @patch("jdhapi.utils.facebook.get_vimeo_download_link", side_effect=ValueError("x"))
-    def test_fb_post_with_video_falls_back_to_link(self, mock_link, mock_feed):
+    def test_fb_post_with_video_falls_back_to_link(
+        self, mock_link, mock_feed, mock_comment
+    ):
         result = facebook.fb_post_with_video(
             "page", "token", "Hello", self.article_link, self.video_url
         )
         self.assertEqual(result, "feed-id")
         args, _ = mock_feed.call_args
-        self.assertEqual(args[2], f"Hello\n\n{self.article_link}")
+        self.assertEqual(args[2], self.expected_text)
         self.assertEqual(args[3], self.video_url)
+        self.assertEqual(mock_comment.call_args[0][0], "feed-id")
+
+    @patch("jdhapi.utils.facebook.fb_post_comment", side_effect=ValueError("x"))
+    @patch("jdhapi.utils.facebook.fb_post_video", return_value="video-id")
+    @patch("jdhapi.utils.facebook.get_vimeo_download_link", return_value="https://dl/a.mp4")
+    def test_fb_post_with_video_comment_failure_is_not_fatal(self, *_mocks):
+        result = facebook.fb_post_with_video(
+            "page", "token", "Hello", self.article_link, self.video_url
+        )
+        self.assertEqual(result, "video-id")
+
+    @patch("jdhapi.utils.facebook.requests.post")
+    def test_fb_post_comment(self, mock_post):
+        mock_post.return_value = Mock(status_code=200, text="ok")
+        mock_post.return_value.json.return_value = {"id": "comment-id"}
+        self.assertEqual(facebook.fb_post_comment("post", "token", "hi"), "comment-id")
+        args, kwargs = mock_post.call_args
+        self.assertTrue(args[0].endswith("/post/comments"))
+        self.assertEqual(kwargs["data"], {"message": "hi"})
+
+    @patch("jdhapi.utils.facebook.requests.post")
+    def test_fb_post_comment_error(self, mock_post):
+        mock_post.return_value = Mock(status_code=400, text="error")
+        with self.assertRaises(ValueError):
+            facebook.fb_post_comment("post", "token", "hi")
 
     @patch("jdhapi.utils.facebook.save_social_media_campaign_in_database")
     @patch("jdhapi.utils.facebook.parse_github_repo_url", return_value=("owner", "repo"))
