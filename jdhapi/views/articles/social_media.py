@@ -1,19 +1,21 @@
 import base64
-import io
 import logging
+
 import requests
-from PIL import Image
 from django.conf import settings
 from jsonschema.exceptions import ValidationError
+from rest_framework import status
 from rest_framework.decorators import (
     api_view,
     permission_classes,
 )
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
-from rest_framework import status
-from jdhapi.utils.bluesky import launch_social_media_bluesky, fetch_image, fetch_link_metadata
-from jdhapi.utils.facebook import launch_social_media_facebook
+
+from jdhapi.utils.bluesky import (
+    launch_social_media_bluesky,
+)
+from jdhapi.utils.facebook import FacebookCommentError, launch_social_media_facebook
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,8 @@ def bluesky_campaign(request):
         repository_url: str : URL of the GitHub repository containing the article
         article_url: str : URL of the article to promote
         image_file: str (optional) : URL or path to the image file to include in the post
+        video_url: str (optional) : Vimeo URL; the post shows the video card with its Vimeo thumbnail
+            instead of the article card (socialmediacover.png)
         scheduled_time: array str (optional) : Scheduled time for the post in ISO 8601
         scheduled_independent: array str (optional) : Scheduled time for independent posts in ISO 8601
     """
@@ -87,8 +91,13 @@ def facebook_campaign(request):
         repository_url: str : URL of the GitHub repository containing the article
         article_url: str : URL of the article to promote
         image_file: str (optional) : URL or path to the image file to include in the post
+        video_url: str (optional) : Vimeo URL; the video is posted natively (article link added as the first
+            comment), or as a link to the Vimeo video if the upload fails
         scheduled_time: array str (optional) : Scheduled time for the post in ISO 8601
         scheduled_independent: array str (optional) : Scheduled time for independent posts in ISO 8601
+
+    Video posts: if the article link comment fails, the post is published and recorded but the
+    endpoint answers 502 with the post_id and the Facebook error.
     """
 
     logger.info("POST /api/articles/facebook")
@@ -102,6 +111,17 @@ def facebook_campaign(request):
                 "data": facebook_data,
             },
             status=status.HTTP_200_OK,
+        )
+    except FacebookCommentError as e:
+        logger.error(f"Facebook article comment failed: {e}")
+        return Response(
+            {
+                "error": "FacebookCommentError",
+                "message": "The Facebook post is published but the article link comment failed.",
+                "post_id": e.post_id,
+                "details": str(e),
+            },
+            status=status.HTTP_502_BAD_GATEWAY,
         )
     except ValueError as e:
         logger.error(f"ValueError: {e}")
@@ -201,6 +221,7 @@ def launching_bluesky_campaign(request):
     repository_url = request.data.get("repository_url")
     article_url = request.data.get("article_url")
     schedule_main = request.data.get("schedule_main")
+    video_url = request.data.get("video_url") or ""
 
     data = launch_social_media_bluesky(
         repo_url=repository_url,
@@ -209,6 +230,7 @@ def launching_bluesky_campaign(request):
         login=settings.BLUESKY_JDH_ACCOUNT,
         password=settings.BLUESKY_JDH_PASSWORD,
         schedule_main=schedule_main,
+        video_url=video_url,
     )
 
     return data
@@ -223,6 +245,7 @@ def launching_facebook_campaign(request):
     repository_url = request.data.get("repository_url")
     article_url = request.data.get("article_url")
     schedule_main = request.data.get("schedule_main")
+    video_url = request.data.get("video_url") or ""
 
     data = launch_social_media_facebook(
         repo_url=repository_url,
@@ -231,6 +254,7 @@ def launching_facebook_campaign(request):
         page_id=settings.FACEBOOK_JDH_PAGE_ID,
         access_token=settings.FACEBOOK_JDH_ACCESS_TOKEN,
         schedule_main=schedule_main,
+        video_url=video_url,
     )
 
     return data

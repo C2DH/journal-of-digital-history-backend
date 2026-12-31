@@ -73,6 +73,7 @@ jobs:
           OJS_API_KEY_TOKEN: default-token
           OJS_API_URL: https://ojs-api-url-example.com
           COPY_EDITOR_ADDRESS: copy-editor-address@mail.com
+          VIMEO_TOKEN: default-token
         run: |
           python manage.py test
 
