@@ -12,6 +12,7 @@ from jdhapi.serializers.article import ArticleSerializer
 from jdhapi.views.articles.status_handlers import (
     CopyEditingHandler,
     DesignReviewHandler,
+    DraftHandler,
     PeerReviewHandler,
     PublishedHandler,
     RejectedHandler,
@@ -104,6 +105,7 @@ class ArticleDetail(generics.RetrieveUpdateDestroyAPIView):
 class ArticleStatus(APIView):
     permission_classes: ClassVar[list[object]] = [IsAdminUser]
     STATUS_HANDLERS: ClassVar[dict[str, object]] = {
+        "DRAFT": DraftHandler(),
         "TECHNICAL_REVIEW": TechnicalReviewHandler(),
         "COPY_EDITING": CopyEditingHandler(),
         "PEER_REVIEW": PeerReviewHandler(),
