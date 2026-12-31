@@ -15,6 +15,16 @@ class StatusHandler:
         raise NotImplementedError
 
 
+class DraftHandler(StatusHandler):
+    def handle(self, article, request):
+        logger.info("Setting status WRITING/DRAFT pid=%s", article.abstract.pid)
+        article.status = article.Status.DRAFT
+        article.save()
+        return Response(
+            {"status": "Writing set.", "pid": article.abstract.pid}
+        )
+
+
 class TechnicalReviewHandler(StatusHandler):
     def handle(self, article, request):
         logger.info("Setting status TECHNICAL_REVIEW pid=%s", article.abstract.pid)
